@@ -1,0 +1,20 @@
+# Learn more about working with Shopify TOML files with Gadget at https://docs.gadget.dev/guides/plugins/shopify/advanced-topics/shopify-app-toml
+
+client_id = "3465e9335a8b3a0101f0d836a2955183"
+name = "ai-powered-abandoned-checkout"
+application_url = "https://ai-powered-abandoned-checkout.gadget.app/api/shopify/install-or-render"
+embedded = true
+
+[auth]
+redirect_urls = [ "https://ai-powered-abandoned-checkout.gadget.app/api/connections/auth/shopify/callback" ]
+
+[webhooks]
+api_version = "2026-04"
+
+[[webhooks.subscriptions]]
+compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
+uri = "https://webhooks.gadget-services.net/shopify/v1?domain=ai-powered-abandoned-checkout.gadget.app"
+topics = [ "checkouts/create", "checkouts/update", "checkouts/delete", "orders/create", "orders/updated", "orders/delete", "shop/update", "app/uninstalled" ]
+
+[access_scopes]
+scopes = "read_checkouts, read_orders, read_customers, read_validations"
