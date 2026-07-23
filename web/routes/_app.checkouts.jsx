@@ -161,7 +161,7 @@ export default function Checkouts() {
         <IndexTable.Cell>{checkout.customerPhone || "—"}</IndexTable.Cell>
         <IndexTable.Cell>{checkout.email || "—"}</IndexTable.Cell>
         <IndexTable.Cell>
-          {checkout.totalPrice != null ? `$${checkout.totalPrice}` : "—"}
+          {checkout.totalPrice != null ? `₹${checkout.totalPrice}` : "—"}
         </IndexTable.Cell>
         <IndexTable.Cell>
           {checkout.whatsappStatus ? (
@@ -234,7 +234,7 @@ export default function Checkouts() {
           <IndexTable.Cell>{order.email || "—"}</IndexTable.Cell>
           <IndexTable.Cell>{order.phone || "—"}</IndexTable.Cell>
           <IndexTable.Cell>
-            {order.totalPrice != null ? `$${order.totalPrice}` : "—"}
+            {order.totalPrice != null ? `₹${order.totalPrice}` : "—"}
           </IndexTable.Cell>
           <IndexTable.Cell>
             <Badge tone={getFinancialTone(order.financialStatus)}>{financialLabel}</Badge>

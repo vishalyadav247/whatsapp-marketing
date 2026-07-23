@@ -1,5 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { applyParams, save, ActionOptions } from "gadget-server";
 import { preventCrossShopDataAccess } from "gadget-server/shopify";
+
+const N8N_FETCH_TIMEOUT_MS = 15_000;
 
 /** @type { ActionRun } */
 export const run = async ({ params, record, logger, api, connections }) => {
@@ -146,10 +149,28 @@ export const onSuccess = async ({ record, logger, api, trigger }) => {
       return;
     }
 
+    const webhookUrl = process.env.N8N_ABANDONED_CHECKOUT_WEBHOOK_URL?.trim() || "";
+    if (!webhookUrl) {
+      // Status stays "pending" so sends resume once the env var is configured.
+      logger.error({ message: "Skipping: N8N_ABANDONED_CHECKOUT_WEBHOOK_URL is not set", checkoutId: record.id });
+      return;
+    }
+
     // ── 6. Lock as "sending" then verify no duplicate won the race ─────────
-    await api.internal.shopifyCheckout.update(record.id, { whatsappStatus: "sending" });
-    const latest = await api.internal.shopifyCheckout.findOne(record.id, { select: { whatsappStatus: true } });
-    if (latest.whatsappStatus !== "sending") {
+    // The record snapshot can be stale under concurrent webhooks, so re-check
+    // the guard against the DB, then claim the lock with a unique token and
+    // verify we still hold it. Not a true CAS (Gadget has no conditional
+    // update), but shrinks the double-send window to milliseconds.
+    const fresh = await api.internal.shopifyCheckout.findOne(record.id, { select: { whatsappStatus: true } });
+    if (fresh.whatsappStatus !== "pending" && fresh.whatsappStatus !== "sending error") {
+      logger.info({ message: "Skipping: already processed (fresh read)", checkoutId: record.id, whatsappStatus: fresh.whatsappStatus });
+      return;
+    }
+
+    const lockId = randomUUID();
+    await api.internal.shopifyCheckout.update(record.id, { whatsappStatus: "sending", sendLockId: lockId });
+    const latest = await api.internal.shopifyCheckout.findOne(record.id, { select: { whatsappStatus: true, sendLockId: true } });
+    if (latest.whatsappStatus !== "sending" || latest.sendLockId !== lockId) {
       logger.info({ message: "Duplicate webhook detected, skipping", checkoutId: record.id });
       return;
     }
@@ -183,7 +204,7 @@ export const onSuccess = async ({ record, logger, api, trigger }) => {
         weightGrams: item.grams || null,
       }));
     } catch (error) {
-      logger.warn({ message: "Failed to trigger n8n webhook",checkoutId: record.id, error: error.message });
+      logger.warn({ message: "Failed to fetch checkout line items", checkoutId: record.id, error: error.message });
     }
 
     // ── 8. Send to n8n ─────────────────────────────────────────────────────
@@ -202,14 +223,30 @@ export const onSuccess = async ({ record, logger, api, trigger }) => {
 
     logger.info({ message: "Sending to n8n", checkoutId: record.id, customerName });
 
-    const response = await fetch(process.env.N8N_ABANDONED_CHECKOUT_WEBHOOK_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-secret-key": process.env.N8N_WEBHOOK_SECRET,
-      },
-      body: JSON.stringify(payload),
-    });
+    let response;
+    try {
+      response = await fetch(webhookUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-secret-key": process.env.N8N_WEBHOOK_SECRET,
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(N8N_FETCH_TIMEOUT_MS),
+      });
+    } catch (error) {
+      // Release the lock into a retryable state — otherwise a network
+      // failure leaves the record stuck in "sending" forever.
+      logger.error({ message: "n8n webhook request failed", checkoutId: record.id, error: error.message });
+      await api.internal.shopifyCheckout.update(record.id, { whatsappStatus: "sending error" });
+      return;
+    }
+
+    if (!response.ok) {
+      logger.warn({ message: "n8n webhook returned non-2xx status", checkoutId: record.id, status: response.status });
+      await api.internal.shopifyCheckout.update(record.id, { whatsappStatus: "sending error" });
+      return;
+    }
 
     try {
       const responseBody = await response.json();

@@ -39,9 +39,12 @@ Framework version and Shopify plugin are declared in `settings.gadget.ts`.
 
 Each subdirectory under `api/models/` is a Gadget model with CRUD actions (`create.js`, `update.js`, `delete.js`). Models map 1:1 to Shopify resources and are synced via webhooks.
 
-n8n integration entry point is `api/models/shopifyCheckout/actions/update.js` — the n8n webhook is fired from `onSuccess` on every checkout update webhook. Requires two env vars:
-- `N8N_ABANDONED_CHECKOUT_WEBHOOK_URL`
-- `N8N_WEBHOOK_SECRET`
+n8n integration entry point is `api/models/shopifyCheckout/actions/update.js` — the n8n webhook is fired from `onSuccess` on every checkout update webhook. Required env vars:
+- `N8N_ABANDONED_CHECKOUT_WEBHOOK_URL` — abandoned-checkout WhatsApp dispatch
+- `N8N_ORDER_CONFIRMATION_WEBHOOK_URL` — order-confirmation WhatsApp dispatch (order confirmations are silently skipped if unset)
+- `N8N_WEBHOOK_SECRET` — sent as `x-secret-key` header on both webhooks
+
+Both n8n fetches use a 15s `AbortSignal.timeout`; a network failure/timeout after the send lock is taken resets status to `sending error` (retryable) instead of stranding it at `sending`. Send locks are claimed with a unique token (`shopifyCheckout.sendLockId` / `shopifyOrder.orderSendLockId`) and re-read to detect a concurrent duplicate webhook.
 
 The `shopifyCheckout` model has these custom fields (see `api/models/shopifyCheckout/schema.gadget.ts`):
 - `customerName` — resolved from `shippingAddress` (firstName + lastName), falls back to `billingAddress`

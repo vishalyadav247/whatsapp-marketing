@@ -10,6 +10,7 @@ export const schema: GadgetModel = {
     customerName: { type: "string", storageKey: "gvNPuxa-2mUh" },
     customerPhone: { type: "string", storageKey: "W_shHVm9lWyI" },
     messageId: { type: "string", storageKey: "zgQkphrNubLq" },
+    sendLockId: { type: "string", storageKey: "sendLockId-field" },
     whatsappStatus: {
       type: "enum",
       default: "pending",

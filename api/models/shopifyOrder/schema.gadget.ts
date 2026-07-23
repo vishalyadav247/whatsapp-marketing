@@ -7,10 +7,13 @@ export const schema: GadgetModel = {
   type: "gadget/model-schema/v2",
   storageKey: "DataModel-Shopify-Order",
   fields: {
-    messageId: { type: "string", storageKey: "0JyFQD2Vn9zG" },
     orderMessageId: {
       type: "string",
       storageKey: "orderMessageId-field",
+    },
+    orderSendLockId: {
+      type: "string",
+      storageKey: "orderSendLockId-field",
     },
     orderStatus: {
       type: "enum",
@@ -37,23 +40,6 @@ export const schema: GadgetModel = {
         "queued",
       ],
       storageKey: "orderWhatsappStatus-field",
-    },
-    whatsappStatus: {
-      type: "enum",
-      default: "pending",
-      acceptMultipleSelections: false,
-      acceptUnlistedOptions: false,
-      options: [
-        "sent",
-        "delivered",
-        "failed",
-        "read",
-        "queued",
-        "pending",
-        "sending error",
-        "sending",
-      ],
-      storageKey: "unBVlG6L-zMO",
     },
   },
   shopify: {

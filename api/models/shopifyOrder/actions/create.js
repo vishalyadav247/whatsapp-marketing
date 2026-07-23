@@ -1,8 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { applyParams, save, ActionOptions } from "gadget-server";
 import { preventCrossShopDataAccess } from "gadget-server/shopify";
 
 const ORDER_CONFIRMATION_COUPON_CODE = "FLAT200"; // {{3}} — static for now (TODO: derive from order)
 const ORDER_CONFIRMATION_DISCOUNT_AMOUNT = "200"; // {{4}} — static for now (TODO: derive from order)
+const N8N_FETCH_TIMEOUT_MS = 15_000;
 
 /** @type { ActionRun } */
 export const run = async ({ params, record, logger, api, connections }) => {
@@ -36,7 +38,7 @@ export const onSuccess = async ({ params, record, logger, api, connections, trig
       });
 
       const results = await api.shopifyCheckout.findMany({
-        filter: { token: { equals: checkoutToken } },
+        filter: { token: { equals: checkoutToken }, shopId: { equals: record.shopId } },
         first: 1,
         select: { id: true, whatsappStatus: true },
       });
@@ -64,7 +66,7 @@ export const onSuccess = async ({ params, record, logger, api, connections, trig
       });
 
       const results = await api.shopifyCheckout.findMany({
-        filter: { token: { equals: cartToken } },
+        filter: { token: { equals: cartToken }, shopId: { equals: record.shopId } },
         first: 1,
         select: { id: true, whatsappStatus: true },
       });
@@ -92,7 +94,7 @@ export const onSuccess = async ({ params, record, logger, api, connections, trig
       });
 
       const results = await api.shopifyCheckout.findMany({
-        filter: { token: { equals: token } },
+        filter: { token: { equals: token }, shopId: { equals: record.shopId } },
         first: 1,
         select: { id: true, whatsappStatus: true },
       });
@@ -316,12 +318,16 @@ export const onSuccess = async ({ params, record, logger, api, connections, trig
       return;
     }
 
-    await api.internal.shopifyOrder.update(record.id, { orderWhatsappStatus: "sending" });
+    // Claim the send lock with a unique token so a concurrent duplicate
+    // webhook (which would write its own token) can be detected below.
+    const lockId = randomUUID();
+    await api.internal.shopifyOrder.update(record.id, { orderWhatsappStatus: "sending", orderSendLockId: lockId });
 
     const lockedOrder = await api.internal.shopifyOrder.findOne(record.id, {
       select: {
         id: true,
         orderWhatsappStatus: true,
+        orderSendLockId: true,
         orderStatus: true,
         phone: true,
         name: true,
@@ -333,7 +339,7 @@ export const onSuccess = async ({ params, record, logger, api, connections, trig
       },
     });
 
-    if (lockedOrder.orderWhatsappStatus !== "sending") {
+    if (lockedOrder.orderWhatsappStatus !== "sending" || lockedOrder.orderSendLockId !== lockId) {
       logger.info({
         message: "Order confirmation skip: send lock not held after status update",
         orderId: record.id,
@@ -363,18 +369,26 @@ export const onSuccess = async ({ params, record, logger, api, connections, trig
       hasOrderName: Boolean(lockedOrder.name),
     });
 
-    const response = await fetch(webhookUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-secret-key": process.env.N8N_WEBHOOK_SECRET,
-      },
-      body: JSON.stringify(payload),
-    });
+    let response;
+    try {
+      response = await fetch(webhookUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-secret-key": process.env.N8N_WEBHOOK_SECRET,
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(N8N_FETCH_TIMEOUT_MS),
+      });
+    } catch (error) {
+      // Release the lock into a retryable state — otherwise a network
+      // failure leaves the order stuck in "sending" forever.
+      logger.error({ message: "Order confirmation webhook request errored", orderId: record.id, error: error.message });
+      await api.internal.shopifyOrder.update(record.id, { orderWhatsappStatus: "sending error" });
+      return;
+    }
 
-    console.log('response',response)
-
-    if (response.status != 200) {
+    if (!response.ok) {
       logger.warn({
         message: "Order confirmation webhook request failed",
         orderId: record.id,
@@ -385,7 +399,6 @@ export const onSuccess = async ({ params, record, logger, api, connections, trig
 
     try {
       const responseBody = await response.json();
-      console.log()
       const message = responseBody?.[0]?.message;
       const messageId = responseBody?.[0]?.message_uuid?.[0] || null;
 
