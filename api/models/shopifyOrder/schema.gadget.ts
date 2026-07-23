@@ -7,6 +7,10 @@ export const schema: GadgetModel = {
   type: "gadget/model-schema/v2",
   storageKey: "DataModel-Shopify-Order",
   fields: {
+    customerPhone: {
+      type: "string",
+      storageKey: "order-customerPhone",
+    },
     orderMessageId: {
       type: "string",
       storageKey: "orderMessageId-field",

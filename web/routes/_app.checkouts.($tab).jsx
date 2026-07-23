@@ -20,6 +20,48 @@ import {
 const TAB_KEYS = ["orders", "abandoned", "recovered"];
 const PAGE_SIZE = 25;
 
+const csvEscape = (value) => {
+  const s = value == null ? "" : String(value);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+function downloadCsv(rows, columns, filename) {
+  const lines = [
+    columns.map((c) => csvEscape(c.label)).join(","),
+    ...rows.map((row) => columns.map((c) => csvEscape(c.value(row))).join(",")),
+  ];
+  const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+const ABANDONED_CSV_COLUMNS = [
+  { label: "Checkout", value: (c) => c.name || c.id },
+  { label: "Customer", value: (c) => c.customerName },
+  { label: "Phone", value: (c) => c.customerPhone },
+  { label: "Email", value: (c) => c.email },
+  { label: "Total", value: (c) => c.totalPrice },
+  { label: "WhatsApp status", value: (c) => c.whatsappStatus },
+  { label: "Accepts marketing", value: (c) => (c.buyerAcceptsMarketing ? "yes" : "no") },
+  { label: "Created", value: (c) => c.createdAt },
+];
+
+const ORDER_CSV_COLUMNS = [
+  { label: "Order", value: (o) => o.name || o.id },
+  { label: "Email", value: (o) => o.email },
+  { label: "Phone", value: (o) => o.customerPhone || o.phone },
+  { label: "Total", value: (o) => o.totalPrice },
+  { label: "Payment", value: (o) => o.financialStatus },
+  { label: "Fulfillment", value: (o) => o.fulfillmentStatus },
+  { label: "Status", value: (o) => o.orderStatus },
+  { label: "WhatsApp status", value: (o) => o.orderWhatsappStatus },
+  { label: "Date", value: (o) => o.shopifyCreatedAt },
+];
+
 function getWhatsappTone(status) {
   switch ((status || "").toLowerCase()) {
     case "delivered":
@@ -30,6 +72,7 @@ function getWhatsappTone(status) {
     case "sending error":
       return "critical";
     case "pending":
+    case "scheduled":
       return "attention";
     case "read":
     case "queued":
@@ -96,7 +139,7 @@ export default function Checkouts() {
     setCursorStack([]);
   };
 
-  const [{ data: abandoned, fetching: abandonedFetching, error: abandonedError }] = useFindMany(
+  const [{ data: abandoned, fetching: abandonedFetching, error: abandonedError }, refetchAbandoned] = useFindMany(
     api.shopifyCheckout,
     {
       sort: { createdAt: "Descending" },
@@ -132,6 +175,7 @@ export default function Checkouts() {
         name: true,
         email: true,
         phone: true,
+        customerPhone: true,
         totalPrice: true,
         financialStatus: true,
         fulfillmentStatus: true,
@@ -156,6 +200,7 @@ export default function Checkouts() {
         name: true,
         email: true,
         phone: true,
+        customerPhone: true,
         totalPrice: true,
         financialStatus: true,
         fulfillmentStatus: true,
@@ -174,8 +219,54 @@ export default function Checkouts() {
   const activeError =
     selectedTab === 0 ? ordersError : selectedTab === 1 ? abandonedError : recoveredError;
 
-  const { selectedResources, allResourcesSelected, handleSelectionChange } =
+  const { selectedResources, allResourcesSelected, handleSelectionChange, clearSelection } =
     useIndexResourceState(activeData ?? []);
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  const selectedRows = (activeData ?? []).filter((row) =>
+    selectedResources.includes(row.id)
+  );
+
+  const handleExportCsv = () => {
+    const isAbandoned = selectedTab === 1;
+    downloadCsv(
+      selectedRows,
+      isAbandoned ? ABANDONED_CSV_COLUMNS : ORDER_CSV_COLUMNS,
+      isAbandoned ? "abandoned-checkouts.csv" : "orders.csv"
+    );
+    clearSelection();
+  };
+
+  const handleDeleteSelected = async () => {
+    setBulkBusy(true);
+    const results = await Promise.allSettled(
+      selectedResources.map((id) => api.shopifyCheckout.delete(id))
+    );
+    setBulkBusy(false);
+    const failed = results.filter((r) => r.status === "rejected").length;
+    const deleted = results.length - failed;
+    if (typeof shopify !== "undefined" && shopify?.toast) {
+      shopify.toast.show(
+        failed
+          ? `Deleted ${deleted} checkout${deleted === 1 ? "" : "s"}, ${failed} failed`
+          : `Deleted ${deleted} checkout${deleted === 1 ? "" : "s"}`
+      );
+    }
+    clearSelection();
+    refetchAbandoned();
+  };
+
+  const promotedBulkActions =
+    selectedTab === 1
+      ? [
+          { content: "Export as CSV", onAction: handleExportCsv },
+          {
+            content: "Delete checkouts",
+            destructive: true,
+            onAction: handleDeleteSelected,
+          },
+        ]
+      : [{ content: "Export as CSV", onAction: handleExportCsv }];
 
   const tabs = [
     { content: "Orders", id: "tab-orders" },
@@ -282,7 +373,7 @@ export default function Checkouts() {
             </Text>
           </IndexTable.Cell>
           <IndexTable.Cell>{order.email || "—"}</IndexTable.Cell>
-          <IndexTable.Cell>{order.phone || "—"}</IndexTable.Cell>
+          <IndexTable.Cell>{order.customerPhone || order.phone || "—"}</IndexTable.Cell>
           <IndexTable.Cell>
             {order.totalPrice != null ? `₹${order.totalPrice}` : "—"}
           </IndexTable.Cell>
@@ -386,6 +477,10 @@ export default function Checkouts() {
           queryValue={queryValue}
           onQueryChange={handleQueryChange}
           onQueryClear={() => handleQueryChange("")}
+          cancelAction={{
+            onAction: () => handleQueryChange(""),
+            disabled: false,
+          }}
           tabs={tabs}
           selected={selectedTab}
           onSelect={handleTabSelect}
@@ -399,8 +494,9 @@ export default function Checkouts() {
           itemCount={activeData?.length ?? 0}
           selectedItemsCount={allResourcesSelected ? "All" : selectedResources.length}
           onSelectionChange={handleSelectionChange}
-          loading={activeFetching}
+          loading={activeFetching || bulkBusy}
           headings={activeHeadings}
+          promotedBulkActions={promotedBulkActions}
           emptyState={
             <EmptySearchResult
               title={queryValue ? "No results found" : emptyStateCopy.title}

@@ -1,15 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { applyParams, save, ActionOptions } from "gadget-server";
 import { preventCrossShopDataAccess } from "gadget-server/shopify";
+import { getOrCreateSettings } from "../../../lib/settings";
+import { resolveOrderPhone } from "../../../lib/phone";
 
-const ORDER_CONFIRMATION_COUPON_CODE = "FLAT200"; // {{3}} — static for now (TODO: derive from order)
-const ORDER_CONFIRMATION_DISCOUNT_AMOUNT = "200"; // {{4}} — static for now (TODO: derive from order)
 const N8N_FETCH_TIMEOUT_MS = 15_000;
 
 /** @type { ActionRun } */
 export const run = async ({ params, record, logger, api, connections }) => {
   applyParams(params, record);
   await preventCrossShopDataAccess(params, record);
+  if (!record.customerPhone) {
+    record.customerPhone = resolveOrderPhone(record);
+  }
   await save(record);
 };
 
@@ -40,7 +43,7 @@ export const onSuccess = async ({ params, record, logger, api, connections, trig
       const results = await api.shopifyCheckout.findMany({
         filter: { token: { equals: checkoutToken }, shopId: { equals: record.shopId } },
         first: 1,
-        select: { id: true, whatsappStatus: true },
+        select: { id: true, whatsappStatus: true, customerPhone: true },
       });
       matchedCheckout = results[0] || null;
       if (matchedCheckout) matchedBy = "checkoutToken";
@@ -68,7 +71,7 @@ export const onSuccess = async ({ params, record, logger, api, connections, trig
       const results = await api.shopifyCheckout.findMany({
         filter: { token: { equals: cartToken }, shopId: { equals: record.shopId } },
         first: 1,
-        select: { id: true, whatsappStatus: true },
+        select: { id: true, whatsappStatus: true, customerPhone: true },
       });
       matchedCheckout = results[0] || null;
       if (matchedCheckout) matchedBy = "cartToken";
@@ -96,7 +99,7 @@ export const onSuccess = async ({ params, record, logger, api, connections, trig
       const results = await api.shopifyCheckout.findMany({
         filter: { token: { equals: token }, shopId: { equals: record.shopId } },
         first: 1,
-        select: { id: true, whatsappStatus: true },
+        select: { id: true, whatsappStatus: true, customerPhone: true },
       });
       matchedCheckout = results[0] || null;
       if (matchedCheckout) matchedBy = "token";
@@ -115,12 +118,21 @@ export const onSuccess = async ({ params, record, logger, api, connections, trig
       });
     }
 
+    // "scheduled" is intentionally absent: a scheduled-but-unsent reminder
+    // means no outreach happened, so the order counts as "confirmed", not
+    // "recovered" (and still receives its confirmation message).
     const matchedCheckoutWasMessaged =
       matchedCheckout && ["sent", "delivered", "read", "queued", "sending"].includes(matchedCheckout.whatsappStatus);
 
     const orderStatus = matchedCheckoutWasMessaged ? "recovered" : "confirmed";
 
-    await api.internal.shopifyOrder.update(record.id, { orderStatus });
+    // Last-resort phone backup: the abandoned checkout already resolved a
+    // phone from its address records — carry it over if the order has none
+    const statusUpdate = { orderStatus };
+    if (!record.customerPhone && matchedCheckout?.customerPhone) {
+      statusUpdate.customerPhone = matchedCheckout.customerPhone;
+    }
+    await api.internal.shopifyOrder.update(record.id, statusUpdate);
     logger.info({
       message: "Assigned final order status after checkout match evaluation",
       orderId: record.id,
@@ -142,6 +154,15 @@ export const onSuccess = async ({ params, record, logger, api, connections, trig
         logger.info({ message: "Deleted matched checkout", checkoutId: matchedCheckout.id, orderId: record.id });
       } catch (deleteError) {
         logger.warn({ message: "Failed to delete matched checkout from Gadget DB", error: deleteError.message, orderId: record.id, checkoutId: matchedCheckout.id });
+        // The checkout converted to an order but couldn't be cleaned up —
+        // park it in a terminal status so a queued/scheduled reminder can
+        // never message a customer who already purchased. (completedAt is
+        // not persisted for completed checkouts, so status is the only gate.)
+        try {
+          await api.internal.shopifyCheckout.update(matchedCheckout.id, { whatsappStatus: "cancelled" });
+        } catch (statusError) {
+          logger.warn({ message: "Failed to cancel checkout messaging after delete failure", error: statusError.message, checkoutId: matchedCheckout.id });
+        }
       }
     }
   } catch (error) {
@@ -186,6 +207,19 @@ export const onSuccess = async ({ params, record, logger, api, connections, trig
       return;
     }
 
+    // Per-shop settings gate — before any lock/status write
+    const settings = await getOrCreateSettings(api, record.shopId, logger);
+    if (!settings.orderConfirmationEnabled) {
+      logger.info({
+        message: "Order confirmation skip: disabled for shop",
+        orderId: record.id,
+        reason: "disabled_in_settings",
+      });
+      return;
+    }
+    const couponCode = settings.orderCouponCode?.trim() || "FLAT200";
+    const discountAmount = String(settings.orderDiscountAmount ?? "").trim() || "200";
+
     const normalizedInitialWhatsappStatus = record.orderWhatsappStatus ?? "pending";
 
     logger.info({
@@ -211,12 +245,14 @@ export const onSuccess = async ({ params, record, logger, api, connections, trig
         orderStatus: true,
         orderWhatsappStatus: true,
         phone: true,
+        customerPhone: true,
         name: true,
         email: true,
         shopifyCreatedAt: true,
         createdAt: true,
         shippingAddress: true,
         billingAddress: true,
+        noteAttributes: true,
       },
     });
 
@@ -281,11 +317,18 @@ export const onSuccess = async ({ params, record, logger, api, connections, trig
             derivedFirstName ||
             null;
 
-    const phone =
-      latestOrder.phone ||
-      shippingAddress.phone ||
-      billingAddress.phone ||
-      null;
+    // Walk every possible phone location (order, addresses, customer JSON,
+    // note attributes) plus the checkout-derived customerPhone backfill
+    const phone = latestOrder.customerPhone || resolveOrderPhone(latestOrder);
+
+    // Persist a newly resolved phone so the admin table shows it too
+    if (phone && !latestOrder.customerPhone) {
+      try {
+        await api.internal.shopifyOrder.update(record.id, { customerPhone: phone });
+      } catch (e) {
+        logger.warn({ message: "Could not persist resolved order phone", orderId: record.id, error: e.message });
+      }
+    }
 
     logger.info({
       message: "Resolved order-confirmation recipient fields",
@@ -353,8 +396,8 @@ export const onSuccess = async ({ params, record, logger, api, connections, trig
       orderId: record.id,
       firstName,
       orderName: lockedOrder.name || null,
-      couponCode: ORDER_CONFIRMATION_COUPON_CODE,
-      discountAmount: ORDER_CONFIRMATION_DISCOUNT_AMOUNT,
+      couponCode,
+      discountAmount,
       phone,
       email: lockedOrder.email || null,
       shopifyCreatedAt: lockedOrder.shopifyCreatedAt ?? lockedOrder.createdAt,

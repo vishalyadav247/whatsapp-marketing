@@ -1,5 +1,6 @@
 import { applyParams, save, ActionOptions } from "gadget-server";
 import { preventCrossShopDataAccess } from "gadget-server/shopify";
+import { normalizePhone, phoneFromNoteAttributes } from "../../../lib/phone";
 
 /** @type { ActionRun } */
 export const run = async ({ params, record, logger, api }) => {
@@ -45,6 +46,9 @@ export const run = async ({ params, record, logger, api }) => {
 
     if (resolvedName) record.customerName = resolvedName;
     if (resolvedPhone) record.customerPhone = resolvedPhone;
+    if (!record.customerPhone)
+      record.customerPhone = phoneFromNoteAttributes(record.noteAttributes);
+    record.customerPhone = normalizePhone(record.customerPhone);
 
   await save(record);
 };

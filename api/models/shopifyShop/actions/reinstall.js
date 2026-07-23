@@ -1,5 +1,6 @@
 import { applyParams, save, ActionOptions } from "gadget-server";
 import { preventCrossShopDataAccess } from "gadget-server/shopify";
+import { getOrCreateSettings } from "../../../lib/settings";
 
 /** @type { ActionRun } */
 export const run = async ({ params, record, logger, api, connections }) => {
@@ -10,7 +11,12 @@ export const run = async ({ params, record, logger, api, connections }) => {
 
 /** @type { ActionOnSuccess } */
 export const onSuccess = async ({ params, record, logger, api, connections }) => {
-  // Your logic goes here
+  // Safety net: ensure the settings record exists after a reinstall
+  try {
+    await getOrCreateSettings(api, record.id, logger);
+  } catch (error) {
+    logger.error({ message: "Failed to ensure appSettings on reinstall", shopId: record.id, error: error.message });
+  }
 };
 
 /** @type { ActionOptions } */

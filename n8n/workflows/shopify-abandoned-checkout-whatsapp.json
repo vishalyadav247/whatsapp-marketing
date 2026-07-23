@@ -1,0 +1,450 @@
+{
+  "name": "Shopify Abandoned Checkout WhatsApp",
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "abondand-checkout",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "daf6f6ec-b7e7-4d4c-99c1-104f4f43effd",
+      "name": "Gadget Abandoned Checkout",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [-464, -96],
+      "webhookId": "e0981b64-dffa-4607-8315-9bd14db097ab",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Gadget webhook secret (x-secret-key)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.plivo.com/v1/Account/YOUR_PLIVO_AUTH_ID/Message/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"src\": \"+918035383887\",\n  \"dst\": \"+91{{ $json.body.phone.toString().replace(/[^0-9]/g, '').slice(-10) }}\",\n  \"type\": \"whatsapp\",\n  \"url\": \"https://YOUR_N8N_DOMAIN/webhook/plivo-abandoned-status\",\n  \"method\": \"POST\",\n  \"template\": {\n    \"name\": \"ankastra_abandoned_fb1\",\n    \"language\": \"en\",\n    \"components\": [\n      {\n        \"type\": \"header\",\n        \"parameters\": [\n          {\n            \"type\": \"media\",\n            \"media\": \"https://ankastra.com/cdn/shop/files/banner-pooja-ankastra.jpg\"\n          }\n        ]\n      },\n      {\n        \"type\": \"body\",\n        \"parameters\": [\n          {\n            \"type\": \"text\",\n            \"text\": \"{{ $json.body.customerName }}\"\n          },\n          {\n            \"type\": \"text\",\n            \"text\": \"{{ $json.body.currency }}\"\n          },\n          {\n            \"type\": \"text\",\n            \"text\": \"{{ $json.body.totalPrice }}\"\n          }\n        ]\n      },\n      {\n        \"type\": \"button\",\n        \"sub_type\": \"url\",\n        \"index\": \"0\",\n        \"parameters\": [\n          {\n            \"type\": \"text\",\n            \"text\": \"/cart{{ $json.body.checkoutUrl }}\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+        "options": {}
+      },
+      "id": "9bd269ae-3c14-4e97-9e95-5962cc32e0b0",
+      "name": "Plivo Abandoned Checkout Request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-192, -96],
+      "credentials": {
+        "httpBasicAuth": {
+          "name": "Plivo (Auth ID / Auth Token)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "allIncomingItems",
+        "options": {}
+      },
+      "id": "d806e0da-d7da-4336-bdbd-194d5ca8597b",
+      "name": "Respond to Gadget Abandoned Checkout",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [48, -96]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "order-confirm",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "d5d66813-b178-4623-ab52-0629505c6ac2",
+      "name": "Gadget Order",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [-464, 144],
+      "webhookId": "970ae1bd-22e7-4d71-9457-c58238b6639f",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Gadget webhook secret (x-secret-key)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.plivo.com/v1/Account/YOUR_PLIVO_AUTH_ID/Message/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"src\": \"+918035383887\",\n  \"dst\": \"+91{{ $json.body.phone.toString().replace(/[^0-9]/g, '').slice(-10) }}\",\n  \"type\": \"whatsapp\",\n  \"url\": \"https://YOUR_N8N_DOMAIN/webhook/plivo-order-status\",\n  \"method\": \"POST\",\n  \"template\": {\n    \"name\": \"order_confirmed\",\n    \"language\": \"en\",\n    \"components\": [\n      {\n        \"type\": \"header\",\n        \"parameters\": [\n          {\n            \"type\": \"media\",\n            \"media\": \"https://ankastra.com/cdn/shop/files/banner-pooja-ankastra.jpg\"\n          }\n        ]\n      },\n      {\n        \"type\": \"body\",\n        \"parameters\": [\n          {\n            \"type\": \"text\",\n            \"text\": \"{{ $json.body.firstName }}\"\n          },\n          {\n            \"type\": \"text\",\n            \"text\": \"{{ $json.body.orderName }}\"\n          },\n          {\n            \"type\": \"text\",\n            \"text\": \"{{ $json.body.couponCode }}\"\n          },\n          {\n            \"type\": \"text\",\n            \"text\": \"{{ $json.body.discountAmount }}\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+        "options": {}
+      },
+      "id": "b71e3bd1-fa24-40fc-9561-925c8e90e56b",
+      "name": "Plivo Order Confirmation Request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-192, 144],
+      "credentials": {
+        "httpBasicAuth": {
+          "name": "Plivo (Auth ID / Auth Token)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "allIncomingItems",
+        "options": {}
+      },
+      "id": "6373330b-4f8a-4e6d-9b64-c2e664fa15af",
+      "name": "Respond to Gadget Order",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [48, 144]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "plivo-abandoned-status",
+        "options": {}
+      },
+      "id": "5f6e06d0-bef7-4829-9ed3-297437451d00",
+      "name": "Plivo Abandoned Callback",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [368, -96],
+      "webhookId": "b37a0dd2-1668-4b7a-95bb-2738faec9b57"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_GADGET_APP_DOMAIN/api/graphql",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"query\": \"query GetCheckoutByMessageId($messageId: String!) { shopifyCheckouts(first: 1, filter: { messageId: { equals: $messageId } }) { edges { node { id messageId whatsappStatus } } } }\",\n  \"variables\": {\n    \"messageId\": \"{{ $json.body.MessageUUID }}\"\n  }\n}",
+        "options": {}
+      },
+      "id": "81a3c4bc-59bf-4105-a58d-7d5a5c371968",
+      "name": "Gadget Checkout Id Fetch",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [608, -96],
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Gadget API key (Authorization: Bearer)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "checkout-found",
+              "leftValue": "={{ $json.data.shopifyCheckouts.edges.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "1c99fc31-4a27-4e2c-94f1-39ca9e1183f6",
+      "name": "Checkout Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [800, -96]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_GADGET_APP_DOMAIN/api/graphql",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"query\": \"mutation UpdateCheckoutWhatsappStatus($id: GadgetID!, $whatsappStatus: ShopifyCheckoutWhatsappStatusEnum!) { updateShopifyCheckout(id: $id, shopifyCheckout: { whatsappStatus: $whatsappStatus }) { shopifyCheckout { id messageId whatsappStatus } success errors { message } } }\",\n  \"variables\": {\n    \"id\": \"{{ $json.data.shopifyCheckouts.edges[0].node.id }}\",\n    \"whatsappStatus\": \"{{ ($('Plivo Abandoned Callback').item.json.body.Status || '').toLowerCase() === 'undelivered' ? 'failed' : ($('Plivo Abandoned Callback').item.json.body.Status || '').toLowerCase() }}\"\n  }\n}",
+        "options": {}
+      },
+      "id": "55dfd434-7520-478d-8924-60df8e30d482",
+      "name": "Gadget Checkout Whatsapp Status Update",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [1024, -96],
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Gadget API key (Authorization: Bearer)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "plivo-order-status",
+        "options": {}
+      },
+      "id": "2ac30e7d-49c2-4d07-8048-15dac1399f52",
+      "name": "Plivo Order Callback",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [368, 144],
+      "webhookId": "e45b1900-9c4f-4256-a210-ac93fef281d0"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_GADGET_APP_DOMAIN/api/graphql",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"query\": \"query GetOrderByMessageId($messageId: String!) { shopifyOrders(first: 1, filter: { orderMessageId: { equals: $messageId } }) { edges { node { id orderMessageId orderWhatsappStatus } } } }\",\n  \"variables\": {\n    \"messageId\": \"{{ $json.body.MessageUUID }}\"\n  }\n}",
+        "options": {}
+      },
+      "id": "baefcbd5-b942-4de1-a07c-fa5705d853ee",
+      "name": "Gadget Order Id Fetch",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [608, 144],
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Gadget API key (Authorization: Bearer)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "order-found",
+              "leftValue": "={{ $json.data.shopifyOrders.edges.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a8d28de5-39e9-43e0-a27d-0245e410e20d",
+      "name": "Order Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [800, 144]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_GADGET_APP_DOMAIN/api/graphql",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"query\": \"mutation UpdateOrderWhatsappStatus($id: GadgetID!, $orderWhatsappStatus: ShopifyOrderOrderWhatsappStatusEnum!) { updateShopifyOrder(id: $id, shopifyOrder: { orderWhatsappStatus: $orderWhatsappStatus }) { shopifyOrder { id orderMessageId orderWhatsappStatus } success errors { message } } }\",\n  \"variables\": {\n    \"id\": \"{{ $json.data.shopifyOrders.edges[0].node.id }}\",\n    \"orderWhatsappStatus\": \"{{ ($('Plivo Order Callback').item.json.body.Status || '').toLowerCase() === 'undelivered' ? 'failed' : ($('Plivo Order Callback').item.json.body.Status || '').toLowerCase() }}\"\n  }\n}",
+        "options": {}
+      },
+      "id": "e7ad1fb8-0931-411f-bde8-47afa1d17d33",
+      "name": "Gadget Order Whatsapp Status Update",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [1024, 144],
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Gadget API key (Authorization: Bearer)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Gadget Abandoned Checkout": {
+      "main": [
+        [
+          {
+            "node": "Plivo Abandoned Checkout Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plivo Abandoned Checkout Request": {
+      "main": [
+        [
+          {
+            "node": "Respond to Gadget Abandoned Checkout",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gadget Order": {
+      "main": [
+        [
+          {
+            "node": "Plivo Order Confirmation Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plivo Order Confirmation Request": {
+      "main": [
+        [
+          {
+            "node": "Respond to Gadget Order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plivo Abandoned Callback": {
+      "main": [
+        [
+          {
+            "node": "Gadget Checkout Id Fetch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gadget Checkout Id Fetch": {
+      "main": [
+        [
+          {
+            "node": "Checkout Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Checkout Found?": {
+      "main": [
+        [
+          {
+            "node": "Gadget Checkout Whatsapp Status Update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plivo Order Callback": {
+      "main": [
+        [
+          {
+            "node": "Gadget Order Id Fetch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gadget Order Id Fetch": {
+      "main": [
+        [
+          {
+            "node": "Order Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Order Found?": {
+      "main": [
+        [
+          {
+            "node": "Gadget Order Whatsapp Status Update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

@@ -1,0 +1,21 @@
+# Files excluded from Gadget (ggt) file sync — gitignore syntax.
+# .git/, node_modules/, and .gadget/ are always ignored by ggt automatically.
+
+# Local tooling secrets — MUST never sync (contains n8n access token)
+.mcp.json
+.env
+.env.*
+
+# Claude Code local tooling (agents, skills, specs)
+.claude/
+
+# n8n workflow export + docs — for humans/importing, not app code
+n8n/
+
+# Local CLI + build caches
+.shopify/
+.react-router/
+**/.DS_Store
+
+# Git-only files
+.gitignore

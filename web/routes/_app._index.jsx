@@ -11,7 +11,6 @@ import {
   Card,
   InlineGrid,
   InlineStack,
-  Layout,
   Page,
   ProgressBar,
   SkeletonDisplayText,
@@ -25,10 +24,12 @@ const CHART_DAYS = 14;
 const CHART_SERIES = [
   { key: "abandoned", label: "Abandoned checkouts", color: "#2a78d6" },
   { key: "recovered", label: "Recovered orders", color: "#eb6834" },
+  { key: "confirmed", label: "Confirmed orders", color: "#1baf7a" },
 ];
 
 const STATUS_ROWS = [
   { status: "pending", tone: "attention", barTone: "highlight" },
+  { status: "scheduled", tone: "attention", barTone: "highlight" },
   { status: "sending", tone: "info", barTone: "highlight" },
   { status: "sent", tone: "info", barTone: "primary" },
   { status: "queued", tone: "info", barTone: "primary" },
@@ -36,6 +37,7 @@ const STATUS_ROWS = [
   { status: "read", tone: "success", barTone: "success" },
   { status: "failed", tone: "critical", barTone: "critical" },
   { status: "sending error", tone: "critical", barTone: "critical" },
+  { status: "cancelled", tone: undefined, barTone: "primary" },
 ];
 
 const inr = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
@@ -125,6 +127,11 @@ export default function Index() {
     const open = checkouts ? [...checkouts] : [];
     const allOrders = orders ? [...orders] : [];
     const recovered = allOrders.filter((o) => o.orderStatus === "recovered");
+    const confirmed = allOrders.filter((o) => o.orderStatus === "confirmed");
+    const confirmedRevenue = confirmed.reduce(
+      (sum, o) => sum + (parseFloat(o.totalPrice) || 0),
+      0
+    );
 
     const atRisk = open.reduce((sum, c) => sum + (parseFloat(c.totalPrice) || 0), 0);
     const contacted = open.filter((c) =>
@@ -153,6 +160,8 @@ export default function Index() {
     return {
       open,
       recovered,
+      confirmed,
+      confirmedRevenue,
       allOrders,
       atRisk,
       confirmedDelivery,
@@ -174,6 +183,7 @@ export default function Index() {
         label: d.toLocaleDateString("en-IN", { day: "numeric", month: "short" }),
         abandoned: 0,
         recovered: 0,
+        confirmed: 0,
       });
     }
     const byKey = Object.fromEntries(days.map((d) => [d.key, d]));
@@ -184,6 +194,10 @@ export default function Index() {
     for (const o of stats.recovered) {
       const bucket = byKey[new Date(o.createdAt).toDateString()];
       if (bucket) bucket.recovered += 1;
+    }
+    for (const o of stats.confirmed) {
+      const bucket = byKey[new Date(o.createdAt).toDateString()];
+      if (bucket) bucket.confirmed += 1;
     }
     return days;
   }, [stats]);
@@ -234,8 +248,8 @@ export default function Index() {
           />
         </InlineGrid>
 
-        <Layout>
-          <Layout.Section>
+        <InlineGrid columns={{ xs: 1, md: "2fr 1fr" }} gap="400">
+          <BlockStack gap="400">
             <Card>
               <BlockStack gap="300">
                 <Text variant="headingMd" as="h2">
@@ -244,46 +258,54 @@ export default function Index() {
                 <TrendChart
                   data={chartData}
                   series={CHART_SERIES}
-                  ariaLabel={`Daily abandoned checkouts and recovered orders for the last ${CHART_DAYS} days`}
+                  ariaLabel={`Daily abandoned checkouts, recovered orders, and confirmed orders for the last ${CHART_DAYS} days`}
                 />
               </BlockStack>
             </Card>
-          </Layout.Section>
 
-          <Layout.Section variant="oneThird">
             <Card>
               <BlockStack gap="300">
                 <Text variant="headingMd" as="h2">
-                  WhatsApp delivery status
+                  Order outcomes
                 </Text>
                 <Text variant="bodySm" tone="subdued" as="p">
-                  Across {stats.open.length} open abandoned checkout
-                  {stats.open.length === 1 ? "" : "s"}
+                  {stats.allOrders.length} order{stats.allOrders.length === 1 ? "" : "s"} in the
+                  last 30 days
                 </Text>
-                {stats.open.length === 0 ? (
+                {stats.allOrders.length === 0 ? (
                   <Text variant="bodyMd" tone="subdued" as="p">
-                    Nothing to report — no open abandoned checkouts.
+                    No orders yet in this period.
                   </Text>
                 ) : (
                   <BlockStack gap="300">
-                    {STATUS_ROWS.filter(
-                      (row) => stats.statusCounts[row.status]
-                    ).map((row) => {
-                      const count = stats.statusCounts[row.status];
-                      const pct = Math.round((count / stats.open.length) * 100);
+                    {[
+                      {
+                        key: "confirmed",
+                        label: "Confirmed",
+                        tone: "info",
+                        barTone: "primary",
+                        count: stats.confirmed.length,
+                        revenue: stats.confirmedRevenue,
+                      },
+                      {
+                        key: "recovered",
+                        label: "Recovered",
+                        tone: "success",
+                        barTone: "success",
+                        count: stats.recovered.length,
+                        revenue: stats.recoveredRevenue,
+                      },
+                    ].map((row) => {
+                      const pct = Math.round((row.count / stats.allOrders.length) * 100);
                       return (
-                        <BlockStack gap="100" key={row.status}>
+                        <BlockStack gap="100" key={row.key}>
                           <InlineStack align="space-between" blockAlign="center">
-                            <Badge tone={row.tone}>{row.status}</Badge>
+                            <Badge tone={row.tone}>{row.label}</Badge>
                             <Text variant="bodySm" tone="subdued" as="span">
-                              {count} · {pct}%
+                              {row.count} · {money(row.revenue)}
                             </Text>
                           </InlineStack>
-                          <ProgressBar
-                            progress={pct}
-                            size="small"
-                            tone={row.barTone}
-                          />
+                          <ProgressBar progress={pct} size="small" tone={row.barTone} />
                         </BlockStack>
                       );
                     })}
@@ -291,8 +313,49 @@ export default function Index() {
                 )}
               </BlockStack>
             </Card>
-          </Layout.Section>
-        </Layout>
+          </BlockStack>
+
+          <Card>
+            <BlockStack gap="300">
+              <Text variant="headingMd" as="h2">
+                WhatsApp delivery status
+              </Text>
+              <Text variant="bodySm" tone="subdued" as="p">
+                Across {stats.open.length} open abandoned checkout
+                {stats.open.length === 1 ? "" : "s"}
+              </Text>
+              {stats.open.length === 0 ? (
+                <Text variant="bodyMd" tone="subdued" as="p">
+                  Nothing to report — no open abandoned checkouts.
+                </Text>
+              ) : (
+                <BlockStack gap="300">
+                  {STATUS_ROWS.filter(
+                    (row) => stats.statusCounts[row.status]
+                  ).map((row) => {
+                    const count = stats.statusCounts[row.status];
+                    const pct = Math.round((count / stats.open.length) * 100);
+                    return (
+                      <BlockStack gap="100" key={row.status}>
+                        <InlineStack align="space-between" blockAlign="center">
+                          <Badge tone={row.tone}>{row.status}</Badge>
+                          <Text variant="bodySm" tone="subdued" as="span">
+                            {count} · {pct}%
+                          </Text>
+                        </InlineStack>
+                        <ProgressBar
+                          progress={pct}
+                          size="small"
+                          tone={row.barTone}
+                        />
+                      </BlockStack>
+                    );
+                  })}
+                </BlockStack>
+              )}
+            </BlockStack>
+          </Card>
+        </InlineGrid>
 
         <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
           <Card>
@@ -339,7 +402,7 @@ export default function Index() {
                                 ? "success"
                                 : ["failed", "sending error"].includes(c.whatsappStatus)
                                 ? "critical"
-                                : c.whatsappStatus === "pending"
+                                : ["pending", "scheduled"].includes(c.whatsappStatus)
                                 ? "attention"
                                 : "info"
                             }

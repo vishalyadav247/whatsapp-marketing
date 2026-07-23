@@ -12,6 +12,14 @@ export const permissions: GadgetPermissions = {
     "shopify-app-users": {
       storageKey: "Role-Shopify-App",
       models: {
+        appSettings: {
+          read: {
+            filter: "accessControl/filters/appSettings.gelly",
+          },
+          actions: {
+            update: true,
+          },
+        },
         session: {
           read: true,
         },
@@ -27,9 +35,7 @@ export const permissions: GadgetPermissions = {
               "accessControl/filters/shopify/shopifyCheckout.gelly",
           },
           actions: {
-            create: true,
             delete: true,
-            update: true,
           },
         },
         shopifyCheckoutLineItem: {
@@ -82,6 +88,10 @@ export const permissions: GadgetPermissions = {
             run: true,
           },
         },
+      },
+      actions: {
+        initializeAppSettings: true,
+        sendTestMessage: true,
       },
     },
     unauthenticated: {
