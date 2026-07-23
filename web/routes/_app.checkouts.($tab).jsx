@@ -1,9 +1,13 @@
 import { useState } from "react";
+import { useNavigate, useParams } from "react-router";
 import { useFindMany } from "@gadgetinc/react";
 import { api } from "../api";
 import {
   Badge,
+  Banner,
+  Box,
   Card,
+  EmptySearchResult,
   IndexFilters,
   IndexTable,
   Link,
@@ -12,6 +16,9 @@ import {
   useIndexResourceState,
   useSetIndexFiltersMode,
 } from "@shopify/polaris";
+
+const TAB_KEYS = ["orders", "abandoned", "recovered"];
+const PAGE_SIZE = 25;
 
 function getWhatsappTone(status) {
   switch ((status || "").toLowerCase()) {
@@ -27,7 +34,7 @@ function getWhatsappTone(status) {
     case "read":
     case "queued":
     default:
-      return "subdued";
+      return undefined;
   }
 }
 
@@ -40,7 +47,7 @@ function getFinancialTone(status) {
     case "pending":
       return "attention";
     default:
-      return "subdued";
+      return undefined;
   }
 }
 
@@ -51,20 +58,51 @@ function getFulfillmentTone(status) {
     case "partial":
       return "attention";
     default:
-      return "subdued";
+      return undefined;
   }
 }
 
 export default function Checkouts() {
+  const navigate = useNavigate();
+  const { tab } = useParams();
   const [queryValue, setQueryValue] = useState("");
-  const [selectedTab, setSelectedTab] = useState(0);
+  // Stack of `after` cursors; the top is the current page, empty = first page
+  const [cursorStack, setCursorStack] = useState([]);
   const { mode, setMode } = useSetIndexFiltersMode();
+
+  const selectedTab = Math.max(0, TAB_KEYS.indexOf(tab));
+
+  // Reset search + pagination whenever the tab changes, including changes
+  // driven by nav-menu links or browser history (not just tab clicks).
+  // Adjusting state during render ensures the stale cursor never reaches a
+  // query for a different model.
+  const [prevTab, setPrevTab] = useState(selectedTab);
+  if (prevTab !== selectedTab) {
+    setPrevTab(selectedTab);
+    setQueryValue("");
+    setCursorStack([]);
+  }
+
+  const cursor = prevTab === selectedTab ? cursorStack[cursorStack.length - 1] : undefined;
+
+  const handleTabSelect = (tabIndex) => {
+    navigate(tabIndex === 0 ? "/checkouts" : `/checkouts/${TAB_KEYS[tabIndex]}`, {
+      replace: true,
+    });
+  };
+
+  const handleQueryChange = (value) => {
+    setQueryValue(value);
+    setCursorStack([]);
+  };
 
   const [{ data: abandoned, fetching: abandonedFetching, error: abandonedError }] = useFindMany(
     api.shopifyCheckout,
     {
       sort: { createdAt: "Descending" },
       search: queryValue || undefined,
+      first: PAGE_SIZE,
+      after: cursor,
       select: {
         id: true,
         name: true,
@@ -76,6 +114,7 @@ export default function Checkouts() {
         buyerAcceptsMarketing: true,
         createdAt: true,
         noteAttributes: true,
+        note: true,
       },
       pause: selectedTab !== 1,
     }
@@ -86,6 +125,8 @@ export default function Checkouts() {
     {
       sort: { createdAt: "Descending" },
       search: queryValue || undefined,
+      first: PAGE_SIZE,
+      after: cursor,
       select: {
         id: true,
         name: true,
@@ -108,6 +149,8 @@ export default function Checkouts() {
       sort: { createdAt: "Descending" },
       filter: { orderStatus: { equals: "recovered" } },
       search: queryValue || undefined,
+      first: PAGE_SIZE,
+      after: cursor,
       select: {
         id: true,
         name: true,
@@ -141,9 +184,16 @@ export default function Checkouts() {
   ];
 
   const abandonedRowMarkup = (abandoned ?? []).map((checkout, index) => {
-    const breezeCheckoutUrl = checkout.noteAttributes?.find(
-      (attr) => attr.name === "breeze_checkout_url"
-    )?.value;
+    // Mirrors the backend's URL resolution in shopifyCheckout/actions/update.js
+    const breezeCheckoutUrl =
+      checkout.noteAttributes?.find((attr) => attr.name === "breeze_checkout_url")
+        ?.value ||
+      checkout.noteAttributes?.find(
+        (attr) => attr.name === "breeze_abandoned_checkout_url"
+      )?.value ||
+      (typeof checkout.note === "string" && checkout.note.startsWith("http")
+        ? checkout.note
+        : null);
 
     return (
       <IndexTable.Row
@@ -301,23 +351,48 @@ export default function Checkouts() {
       ? buildOrdersRowMarkup(orders)
       : buildOrdersRowMarkup(recoveredOrders);
 
+  const emptyStateCopy =
+    selectedTab === 1
+      ? {
+          title: "No abandoned checkouts",
+          description: "Abandoned checkouts appear here as soon as Shopify reports them.",
+        }
+      : selectedTab === 2
+      ? {
+          title: "No recovered orders yet",
+          description:
+            "Orders completed after a WhatsApp reminder was sent will show up here.",
+        }
+      : {
+          title: "No orders yet",
+          description: "New orders from your store will show up here.",
+        };
+
   return (
-    <Page title="Checkouts" fullWidth>
+    <Page
+      title="Checkouts"
+      subtitle="Orders, abandoned carts, and WhatsApp recovery status"
+      fullWidth
+    >
+      {activeError && (
+        <Box paddingBlockEnd="400">
+          <Banner tone="critical" title="Couldn't load this list">
+            <p>{activeError.message}</p>
+          </Banner>
+        </Box>
+      )}
       <Card padding="0">
         <IndexFilters
           queryValue={queryValue}
-          onQueryChange={setQueryValue}
-          onQueryClear={() => setQueryValue("")}
+          onQueryChange={handleQueryChange}
+          onQueryClear={() => handleQueryChange("")}
           tabs={tabs}
           selected={selectedTab}
-          onSelect={(tabIndex) => {
-            setSelectedTab(tabIndex);
-            setQueryValue("");
-          }}
+          onSelect={handleTabSelect}
           mode={mode}
           setMode={setMode}
           filters={[]}
-          onClearAll={() => setQueryValue("")}
+          onClearAll={() => handleQueryChange("")}
         />
         <IndexTable
           resourceName={activeResourceName}
@@ -326,18 +401,29 @@ export default function Checkouts() {
           onSelectionChange={handleSelectionChange}
           loading={activeFetching}
           headings={activeHeadings}
+          emptyState={
+            <EmptySearchResult
+              title={queryValue ? "No results found" : emptyStateCopy.title}
+              description={
+                queryValue
+                  ? "Try changing the search term or clearing it."
+                  : emptyStateCopy.description
+              }
+              withIllustration
+            />
+          }
+          pagination={{
+            hasNext: !!activeData?.hasNextPage,
+            hasPrevious: cursorStack.length > 0,
+            onNext: () => {
+              if (activeData?.endCursor) {
+                setCursorStack((stack) => [...stack, activeData.endCursor]);
+              }
+            },
+            onPrevious: () => setCursorStack((stack) => stack.slice(0, -1)),
+          }}
         >
-          {activeError ? (
-            <IndexTable.Row id="error" key="error" position={0}>
-              <IndexTable.Cell>
-                <Text tone="critical" as="span">
-                  {activeError.message}
-                </Text>
-              </IndexTable.Cell>
-            </IndexTable.Row>
-          ) : (
-            activeRowMarkup
-          )}
+          {activeRowMarkup}
         </IndexTable>
       </Card>
     </Page>

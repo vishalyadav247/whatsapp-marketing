@@ -11,7 +11,9 @@ export function NavMenu() {
       {/* @ts-expect-error Property 's-app-nav' does not exist on type 'JSX.IntrinsicElements' */}
       <s-app-nav>
         <s-link href="/">Overview</s-link>
-        <s-link href="/checkouts">Abandoned Checkouts</s-link>
+        <s-link href="/checkouts">Orders</s-link>
+        <s-link href="/checkouts/abandoned">Abandoned checkouts</s-link>
+        <s-link href="/checkouts/recovered">Recovered orders</s-link>
         {/* @ts-expect-error Property 's-app-nav' does not exist on type 'JSX.IntrinsicElements' */}
       </s-app-nav>
     </>
