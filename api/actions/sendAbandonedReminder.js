@@ -3,9 +3,10 @@ import { performAbandonedSend } from "../lib/abandonedSend";
 import { getOrCreateSettings } from "../lib/settings";
 import { computeSendAt, hourInTimezone, isQuietHour } from "../lib/quietHours";
 
-// Fires a delayed abandoned-checkout reminder. Enqueued by
-// shopifyCheckout/actions/update.js with startAt = webhook time + configured
-// delay (adjusted for quiet hours). Settings are re-read at fire time, so
+// Fires a delayed abandoned-checkout reminder. Enqueued by the shared
+// scheduler (lib/abandonedSchedule.js, called from shopifyCheckout create.js
+// and update.js) with startAt = webhook time + configured delay (adjusted for
+// quiet hours). Settings are re-read at fire time, so
 // disabling the feature mid-delay cancels the send (status reverts to
 // "pending" and nothing is dispatched).
 
@@ -26,6 +27,7 @@ export const run = async ({ params, logger, api }) => {
         completedAt: true,
         whatsappStatus: true,
         buyerAcceptsMarketing: true,
+        customerAcceptsMarketing: true,
         totalPrice: true,
         shopId: true,
       },
@@ -61,7 +63,13 @@ export const run = async ({ params, logger, api }) => {
     // Re-check gates with current settings — merchant may have changed them
     // while this job was queued
     if (!settings.abandonedEnabled) return await revertToPending("reminders disabled");
-    if (settings.requireMarketingConsent && !checkout.buyerAcceptsMarketing) {
+    // Checkout-level OR customer-level consent satisfies the gate (Breeze
+    // never populates the checkout-level buyer_accepts_marketing snapshot)
+    if (
+      settings.requireMarketingConsent &&
+      !checkout.buyerAcceptsMarketing &&
+      !checkout.customerAcceptsMarketing
+    ) {
       return await revertToPending("customer has not accepted marketing");
     }
     const cartValue = parseFloat(checkout.totalPrice ?? "0") || 0;

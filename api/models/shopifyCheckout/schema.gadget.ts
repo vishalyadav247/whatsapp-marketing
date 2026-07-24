@@ -7,6 +7,10 @@ export const schema: GadgetModel = {
   type: "gadget/model-schema/v2",
   storageKey: "DataModel-Shopify-Checkout",
   fields: {
+    customerAcceptsMarketing: {
+      type: "boolean",
+      storageKey: "customerAcceptsMarketing-field",
+    },
     customerName: { type: "string", storageKey: "gvNPuxa-2mUh" },
     customerPhone: { type: "string", storageKey: "W_shHVm9lWyI" },
     messageId: { type: "string", storageKey: "zgQkphrNubLq" },

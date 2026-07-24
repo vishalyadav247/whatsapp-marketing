@@ -12,7 +12,6 @@ import {
   InlineGrid,
   InlineStack,
   Page,
-  ProgressBar,
   SkeletonDisplayText,
   Text,
 } from "@shopify/polaris";
@@ -27,17 +26,21 @@ const CHART_SERIES = [
   { key: "confirmed", label: "Confirmed orders", color: "#1baf7a" },
 ];
 
+// Every status gets its own badge tone, and the bar is painted with the hex
+// that matches that tone's hue (Polaris ProgressBar only supports 4 tones, so
+// bars are custom-drawn — see StatusBar). Only the two error states share the
+// red family, differentiated by light vs strong.
 const STATUS_ROWS = [
-  { status: "pending", tone: "attention", barTone: "highlight" },
-  { status: "scheduled", tone: "attention", barTone: "highlight" },
-  { status: "sending", tone: "info", barTone: "highlight" },
-  { status: "sent", tone: "info", barTone: "primary" },
-  { status: "queued", tone: "info", barTone: "primary" },
-  { status: "delivered", tone: "success", barTone: "success" },
-  { status: "read", tone: "success", barTone: "success" },
-  { status: "failed", tone: "critical", barTone: "critical" },
-  { status: "sending error", tone: "critical", barTone: "critical" },
-  { status: "cancelled", tone: undefined, barTone: "primary" },
+  { status: "pending", tone: "attention", barColor: "#e3b505" },
+  { status: "scheduled", tone: "warning", barColor: "#e07b1a" },
+  { status: "sending", tone: "info", barColor: "#64a4e8" },
+  { status: "sent", tone: "info-strong", barColor: "#1f6fd9" },
+  { status: "queued", tone: "magic", barColor: "#8051d6" },
+  { status: "delivered", tone: "success", barColor: "#3fa878" },
+  { status: "read", tone: "success-strong", barColor: "#0c7a4d" },
+  { status: "failed", tone: "critical-strong", barColor: "#c5280c" },
+  { status: "sending error", tone: "critical", barColor: "#e85c4a" },
+  { status: "cancelled", tone: undefined, barColor: "#8c9196" },
 ];
 
 const inr = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
@@ -53,6 +56,31 @@ function timeAgo(value) {
   if (hours < 24) return `${hours}h ago`;
   const days = Math.floor(hours / 24);
   return `${days}d ago`;
+}
+
+// Progress bar that can take any color, so it always matches its badge's hue
+// (Polaris ProgressBar is limited to 4 fixed tones).
+function StatusBar({ percent, color }) {
+  return (
+    <div
+      style={{
+        background: "var(--p-color-bg-fill-tertiary, #e3e3e3)",
+        borderRadius: "var(--p-border-radius-full, 999px)",
+        height: "8px",
+        overflow: "hidden",
+      }}
+    >
+      <div
+        style={{
+          width: `${Math.max(0, Math.min(100, percent))}%`,
+          background: color,
+          height: "100%",
+          borderRadius: "inherit",
+          transition: "width 300ms ease",
+        }}
+      />
+    </div>
+  );
 }
 
 function StatTile({ label, value, sub, loading }) {
@@ -283,7 +311,7 @@ export default function Index() {
                         key: "confirmed",
                         label: "Confirmed",
                         tone: "info",
-                        barTone: "primary",
+                        barColor: "#1f6fd9",
                         count: stats.confirmed.length,
                         revenue: stats.confirmedRevenue,
                       },
@@ -291,7 +319,7 @@ export default function Index() {
                         key: "recovered",
                         label: "Recovered",
                         tone: "success",
-                        barTone: "success",
+                        barColor: "#0c7a4d",
                         count: stats.recovered.length,
                         revenue: stats.recoveredRevenue,
                       },
@@ -305,7 +333,7 @@ export default function Index() {
                               {row.count} · {money(row.revenue)}
                             </Text>
                           </InlineStack>
-                          <ProgressBar progress={pct} size="small" tone={row.barTone} />
+                          <StatusBar percent={pct} color={row.barColor} />
                         </BlockStack>
                       );
                     })}
@@ -343,11 +371,7 @@ export default function Index() {
                             {count} · {pct}%
                           </Text>
                         </InlineStack>
-                        <ProgressBar
-                          progress={pct}
-                          size="small"
-                          tone={row.barTone}
-                        />
+                        <StatusBar percent={pct} color={row.barColor} />
                       </BlockStack>
                     );
                   })}

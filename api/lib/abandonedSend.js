@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { normalizePhone, phoneFromNoteAttributes } from "./phone";
+import { nameFromNoteAttributes, normalizePhone, phoneFromNoteAttributes } from "./phone";
 
 const N8N_FETCH_TIMEOUT_MS = 15_000;
 
@@ -90,7 +90,8 @@ export async function performAbandonedSend({ api, logger, checkoutId, allowedSta
       }
     }
   }
-  // Third-party checkouts sometimes stash the phone in note attributes
+  // Third-party checkouts sometimes stash the phone (and name) in note attributes
+  if (!customerName) customerName = nameFromNoteAttributes(checkout.noteAttributes) || "";
   if (!customerPhone) customerPhone = phoneFromNoteAttributes(checkout.noteAttributes);
   customerPhone = normalizePhone(customerPhone);
 

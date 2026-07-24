@@ -47,6 +47,20 @@ export function phoneFromNoteAttributes(noteAttributes) {
   return attr?.value || null;
 }
 
+// Breeze-style checkouts may carry the buyer's name only in note attributes,
+// mirroring how they stash the phone there.
+export function nameFromNoteAttributes(noteAttributes) {
+  const attrs = (noteAttributes || []).filter((a) => a && isNonEmpty(a.value));
+  const byKey = (re) => attrs.find((a) => re.test(a.name || ""))?.value.trim() || null;
+
+  const full = byKey(/^(customer[_ -]?)?(full[_ -]?)?name$/i);
+  if (full) return full;
+
+  const first = byKey(/first[_ -]?name/i);
+  const last = byKey(/last[_ -]?name/i);
+  return [first, last].filter(Boolean).join(" ").trim() || null;
+}
+
 /**
  * Resolve a phone number for a shopifyOrder record from every place Shopify
  * (or a third-party checkout) might have put it: the order itself, the

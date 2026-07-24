@@ -46,7 +46,7 @@ const ABANDONED_CSV_COLUMNS = [
   { label: "Email", value: (c) => c.email },
   { label: "Total", value: (c) => c.totalPrice },
   { label: "WhatsApp status", value: (c) => c.whatsappStatus },
-  { label: "Accepts marketing", value: (c) => (c.buyerAcceptsMarketing ? "yes" : "no") },
+  { label: "Accepts marketing", value: (c) => (c.buyerAcceptsMarketing || c.customerAcceptsMarketing ? "yes" : "no") },
   { label: "Created", value: (c) => c.createdAt },
 ];
 
@@ -155,6 +155,7 @@ export default function Checkouts() {
         whatsappStatus: true,
         totalPrice: true,
         buyerAcceptsMarketing: true,
+        customerAcceptsMarketing: true,
         createdAt: true,
         noteAttributes: true,
         note: true,
@@ -314,8 +315,8 @@ export default function Checkouts() {
           )}
         </IndexTable.Cell>
         <IndexTable.Cell>
-          <Badge tone={checkout.buyerAcceptsMarketing ? "success" : "subdued"}>
-            {checkout.buyerAcceptsMarketing ? "Yes" : "No"}
+          <Badge tone={checkout.buyerAcceptsMarketing || checkout.customerAcceptsMarketing ? "success" : "subdued"}>
+            {checkout.buyerAcceptsMarketing || checkout.customerAcceptsMarketing ? "Yes" : "No"}
           </Badge>
         </IndexTable.Cell>
         <IndexTable.Cell>
