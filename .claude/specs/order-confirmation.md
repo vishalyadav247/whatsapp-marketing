@@ -19,7 +19,8 @@ order `update` action, whose `onSuccess` is empty, so it never re-enters
 
 - POST to `N8N_ORDER_CONFIRMATION_WEBHOOK_URL` (new env var).
 - Reuse `N8N_WEBHOOK_SECRET` as header `x-secret-key`.
-- Response parsed the same way as the checkout flow: `[{message, message_uuid}]`.
+- A non-200 HTTP status → `sending error` (returns before parsing).
+- Otherwise the body is parsed like the checkout flow: `[{message, message_uuid}]`.
   `message === "message(s) queued"` → `sent` + `orderMessageId`; anything else
   (or a parse failure) → `sending error`.
 
@@ -38,29 +39,50 @@ extraction from `discountCodes`.
 
 ## Model fields (`shopifyOrder/schema.gadget.ts`)
 
-- `orderWhatsappStatus` (enum: `pending` / `sending` / `sent` / `sending error`,
-  default `pending`) — idempotency + send tracking.
+- `orderWhatsappStatus` (enum: `pending` / `sending` / `sent` / `sending error` /
+  `delivered` / `failed` / `read` / `queued`, default `pending`) — idempotency +
+  send + delivery-callback tracking.
 - `orderMessageId` (string) — Plivo message UUID returned by n8n.
 
-These are separate from the model's pre-existing `whatsappStatus` / `messageId`
-fields so the confirmation status never collides with anything else.
+The model's old `whatsappStatus` / `messageId` fields were **removed** — they were
+never read or written for orders (only the dedicated `order*` pair is used, and
+the recovery-match logic reads the *checkout's* `whatsappStatus`, not the order's).
 
 ## Flow (onSuccess, second block)
 
+The action's `onSuccess` runs two independent `try/catch` blocks. Block 1 =
+checkout-match / `orderStatus` / delete (recovery detection). Block 2 below =
+order-confirmation send. A failure in one never aborts the other.
+
 1. **G0** bail if `!record.id` or `N8N_ORDER_CONFIRMATION_WEBHOOK_URL` unset
    (before locking, so status isn't stuck at `sending`).
-2. **G1** idempotency: skip unless `orderWhatsappStatus ∈ {pending, sending error}`.
-3. **G2** skip recovered: **re-read** `orderStatus` from the DB (the in-memory
-   `record.orderStatus` is not updated by block 1's internal update); if
-   `recovered`, skip — these customers already got an abandoned-checkout message.
-4. Resolve `firstName`, `phone` (`record.phone` → shipping → billing), `orderName`
+2. **G1** idempotency (in-memory): skip unless the record's `orderWhatsappStatus
+   ∈ {pending, sending error}`.
+3. **Re-read** the order from the DB (`api.internal.shopifyOrder.findOne`) to get
+   committed state — block 1's `orderStatus` update and addresses.
+4. **G2** idempotency (committed): skip again unless the re-read
+   `orderWhatsappStatus ∈ {pending, sending error}` — catches a concurrent send.
+5. **G3** skip recovered: if the re-read `orderStatus === "recovered"`, skip —
+   these customers already got an abandoned-checkout message. (Re-read is required
+   because in-memory `record.orderStatus` still holds the default after block 1.)
+6. Resolve `firstName`, `phone` (`order.phone` → shipping → billing), `orderName`
    from the order's embedded JSON (orders embed addresses directly; no relationship
-   fetch).
-5. Bail BEFORE locking if `phone` or `firstName` is missing (status stays
+   fetch). `firstName` falls back to shipping/billing `firstName`, then the first
+   token of any full name.
+7. Bail BEFORE locking if `phone` or `firstName` is missing (status stays
    `pending`).
-6. Lock `orderWhatsappStatus = "sending"`, then re-read to detect a duplicate
-   `orders/create` webhook winning the race — bail if changed.
-7. Build payload, POST to n8n, parse response, write final status.
+8. Lock `orderWhatsappStatus = "sending"`, then re-read to detect a duplicate
+   `orders/create` webhook winning the race — bail if it's no longer `sending`.
+9. Build payload, POST to n8n, parse response, write final status.
+
+## options
+
+`options = { actionType: "create", triggers: { api: true } }`. `triggers.api`
+lets the create action be invoked via the Gadget API. There is **no** loop risk:
+the block only calls `api.internal.shopifyOrder.update()` (the `update` action,
+whose `onSuccess` is empty), never `.create()`. Unlike the checkout flow, this
+block does **not** branch on `trigger.type === "api"` — idempotency (G1/G2) is what
+prevents a re-trigger from re-sending.
 
 ## Product decisions (locked)
 
@@ -69,8 +91,8 @@ fields so the confirmation status never collides with anything else.
 
 ## Verification (Gadget platform — no local dev server)
 
-1. Confirm `orderWhatsappStatus` shows 4 options / default `pending` in the Data
-   viewer; `orderMessageId` exists.
+1. Confirm `orderWhatsappStatus` shows its options / default `pending` in the Data
+   viewer; `orderMessageId` exists; the old `whatsappStatus`/`messageId` are gone.
 2. Set `N8N_ORDER_CONFIRMATION_WEBHOOK_URL` in Gadget env vars (point at a test
    n8n workflow first); `N8N_WEBHOOK_SECRET` already exists.
 3. Deploy; place a test order (or replay an `orders/create` webhook). Watch Gadget

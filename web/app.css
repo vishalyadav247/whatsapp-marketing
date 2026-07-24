@@ -1,1 +1,17 @@
 /** put your app's css here */
+
+/*
+ * Tighten the Polaris <Page> title header — its default Box padding is
+ * 16px (xs) / 24px (md) on both block edges, which pushes content too far down.
+ * app.css is imported before the Polaris stylesheet in root.jsx, so these
+ * overrides need !important to win the cascade.
+ */
+.Polaris-Page > .Polaris-Box:first-child {
+  padding-block-start: var(--p-space-0) !important;
+  padding-block-end: var(--p-space-300) !important;
+}
+
+/* Small breathing room at the bottom of every page */
+.Polaris-Page {
+  padding-bottom: var(--p-space-500) !important;
+}

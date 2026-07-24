@@ -13,4 +13,9 @@ export const onSuccess = async ({ params, record, logger, api, connections }) =>
 };
 
 /** @type { ActionOptions } */
-export const options = { actionType: "delete" };
+export const options = {
+  actionType: "delete",
+  triggers: {
+    api: true,
+  },
+};

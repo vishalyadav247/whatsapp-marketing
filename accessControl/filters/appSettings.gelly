@@ -1,0 +1,3 @@
+filter ($session: Session) on AppSettings [
+  where shopId == $session.shopId
+]
